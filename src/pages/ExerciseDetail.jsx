@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Container, Row, Col, Spinner, Button, Badge } from 'react-bootstrap';
 import NavbarLayout from '../components/NavbarLayout';
-import { FiArrowLeft, FiPlus, FiPlayCircle, FiInfo } from 'react-icons/fi';
+import { FiArrowLeft, FiPlus, FiInfo, FiYoutube, FiCheckCircle } from 'react-icons/fi';
 import API from '../services/api';
 
 const ExerciseDetail = () => {
@@ -11,181 +11,214 @@ const ExerciseDetail = () => {
 
     const [exercise, setExercise] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [addedAlert, setAddedAlert] = useState(false);
 
-    // Kamus Terjemahan
-    const [muscleMap, setMuscleMap] = useState({});
-    const [equipmentMap, setEquipmentMap] = useState({});
-
+    // === AMBIL DETAIL DATA LANGSUNG BY ID ===
     useEffect(() => {
         const fetchDetail = async () => {
             try {
                 setLoading(true);
-                // Kita tarik semua data dan cari ID-nya agar aman dari eror backend (menghindari API GET by ID yang belum siap)
-                const [exRes, muscleRes, eqRes] = await Promise.all([
-                    API.get('/exercises').catch(() => ({ data: [] })),
-                    API.get('/muscles').catch(() => ({ data: [] })),
-                    API.get('/equipments').catch(() => ({ data: [] }))
-                ]);
-
-                const exData = exRes.data?.detail || exRes.data || [];
-                const muscleData = muscleRes.data?.detail || muscleRes.data || [];
-                const eqData = eqRes.data?.detail || eqRes.data || [];
-
-                const mMap = {};
-                if (Array.isArray(muscleData)) muscleData.forEach(m => { if (m._id) mMap[m._id] = m.name; });
-
-                const eMap = {};
-                if (Array.isArray(eqData)) eqData.forEach(e => { if (e._id) eMap[e._id] = e.name; });
-
-                setMuscleMap(mMap);
-                setEquipmentMap(eMap);
-
-                // Cari data latihan spesifik berdasarkan ID dari URL
-                const foundEx = exData.find(e => String(e._id) === String(id) || String(e.id) === String(id));
-                setExercise(foundEx);
-
+                // Langsung tembak endpoint spesifik ID yang sudah ter-populate dari backend
+                const res = await API.get(`/exercises/${id}`);
+                setExercise(res.data?.detail || res.data || null);
             } catch (error) {
-                console.error("Gagal mengambil detail:", error);
+                console.error("Gagal mengambil detail gerakan latihan:", error);
             } finally {
                 setLoading(false);
             }
         };
 
-        fetchDetail();
+        if (id) fetchDetail();
     }, [id]);
 
-    // Fungsi Penebak Cerdas (Sama seperti di Exercises.jsx untuk keamanan fallback)
-    const guessFallback = (name, type) => {
-        if (!name) return type === 'muscle' ? 'Full Body' : 'BARBELL';
-        const n = name.toLowerCase();
-        if (type === 'muscle') {
-            if (n.includes('bench') || n.includes('push-up') || n.includes('fly')) return 'Chest';
-            if (n.includes('squat') || n.includes('deadlift') || n.includes('leg')) return 'Legs';
-            if (n.includes('bicep') || n.includes('tricep') || n.includes('curl')) return 'Arms';
-            if (n.includes('shoulder') || n.includes('overhead')) return 'Shoulders';
-            if (n.includes('crunch') || n.includes('plank') || n.includes('abs')) return 'Core';
-            if (n.includes('row') || n.includes('pull')) return 'Back';
-            return 'Full Body';
-        } else {
-            if (n.includes('dumbbell')) return 'DUMBBELL';
-            if (n.includes('cable')) return 'CABLE MACHINE';
-            if (n.includes('bodyweight') || n.includes('push-up')) return 'BODYWEIGHT';
-            return 'BARBELL';
+    // === UTILITY: EKSTRAKSI ID YOUTUBE UNTUK EMBED IFRAME ===
+    const getYoutubeEmbedUrl = (url) => {
+        if (!url) return null;
+        // Regex pintar untuk menangkap 11 karakter ID video YouTube dari berbagai format link
+        const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+        const match = url.match(regExp);
+
+        if (match && match[2].length === 11) {
+            // Ditambahkan parameter autoplay=1 dan mute=1 agar langsung play otomatis dengan aman di browser
+            return `https://www.youtube.com/embed/${match[2]}?autoplay=1&mute=1&modestbranding=1&rel=0`;
         }
+        return null;
     };
 
-    const getDisplayText = (fieldData, dictionary, exName, type) => {
-        let results = [];
-        if (Array.isArray(fieldData)) {
-            results = fieldData.map(item => {
-                const key = typeof item === 'object' ? (item.name || item._id || item) : item;
-                return dictionary[key] || key;
-            });
-        } else if (fieldData) {
-            const key = typeof fieldData === 'object' ? (fieldData.name || fieldData._id || fieldData) : fieldData;
-            results = [dictionary[key] || key];
-        }
-        const cleanResults = results.filter(str => {
-            const s = String(str);
-            return !(s.length === 24 && /^[0-9a-fA-F]{24}$/.test(s));
-        });
-        if (cleanResults.length > 0) return cleanResults.join(', ');
-        return guessFallback(exName, type);
+    // === EXTRACT METADATA TEXT ===
+    const getMuscleNames = (ex) => {
+        if (!ex || !ex.muscles || ex.muscles.length === 0) return 'Full Body';
+        return ex.muscles.map(m => m.muscleId?.name || 'Strength').join(', ');
+    };
+
+    const getEquipmentName = (ex) => {
+        if (!ex || !ex.equipment) return 'Barbell';
+        return typeof ex.equipment === 'object' ? ex.equipment.name : 'Barbell';
     };
 
     const handleAddToRoutine = () => {
-        // Logika menambahkan ke rutinitas (nanti bisa disambung ke Context/API)
-        alert(`Berhasil menambahkan ${exercise.name} ke rutinitas kamu! 🚀`);
+        setAddedAlert(true);
+        setTimeout(() => setAddedAlert(false), 3000);
     };
+
+    const embedUrl = exercise ? getYoutubeEmbedUrl(exercise.videoUrl) : null;
 
     return (
         <NavbarLayout>
-            <Container style={{ maxWidth: '1000px', marginTop: '40px', paddingBottom: '80px' }}>
-                {/* Tombol Kembali */}
-                <button
-                    onClick={() => navigate(-1)}
-                    style={{ background: 'transparent', border: 'none', color: '#8c909f', display: 'flex', alignItems: 'center', gap: '8px', padding: '0', marginBottom: '32px', cursor: 'pointer', fontSize: '15px', fontWeight: '600' }}
-                    onMouseEnter={(e) => e.target.style.color = '#dae2fd'}
-                    onMouseLeave={(e) => e.target.style.color = '#8c909f'}
-                >
-                    <FiArrowLeft size={18} /> Back to Library
-                </button>
+            <div style={{ backgroundColor: '#070b14', minHeight: '100vh', paddingTop: '40px', paddingBottom: '80px' }}>
+                <Container style={{ maxWidth: '1050px' }}>
+                    <style>
+                        {`
+                        .btn-back-library {
+                            background: transparent;
+                            border: none;
+                            color: #64748b;
+                            display: flex;
+                            align-items: center;
+                            gap: 8px;
+                            padding: 0;
+                            margin-bottom: 32px;
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            transition: color 0.15s ease;
+                        }
+                        .btn-back-library:hover {
+                            color: #ffffff;
+                        }
+                        .detail-panel-card {
+                            background-color: #0e1424;
+                            border: 1px solid rgba(255, 255, 255, 0.04);
+                            border-radius: 12px;
+                            padding: 32px;
+                            height: 100%;
+                        }
+                        /* Responsive 16:9 Video Container Aspect Ratio */
+                        .video-responsive-wrapper {
+                            position: relative;
+                            width: 100%;
+                            padding-top: 56.25%; /* 16:9 Aspect Ratio */
+                            background-color: #000000;
+                            border-radius: 12px;
+                            border: 1px solid rgba(255, 255, 255, 0.04);
+                            overflow: hidden;
+                        }
+                        .video-responsive-wrapper iframe {
+                            position: absolute;
+                            top: 0;
+                            left: 0;
+                            width: 100%;
+                            height: 100%;
+                            border: none;
+                        }
+                        .video-placeholder-frame {
+                            position: absolute;
+                            top: 0;
+                            left: 0;
+                            width: 100%;
+                            height: 100%;
+                            display: flex;
+                            flex-direction: column;
+                            justify-content: center;
+                            align-items: center;
+                            color: #475569;
+                        }
+                        `}
+                    </style>
 
-                {loading ? (
-                    <div className="text-center py-5">
-                        <Spinner animation="border" style={{ color: '#4d8eff' }} />
-                        <p className="mt-3" style={{ color: '#8c909f' }}>Loading exercise details...</p>
-                    </div>
-                ) : !exercise ? (
-                    <div className="text-center py-5" style={{ color: '#8c909f' }}>
-                        <h3>Exercise not found</h3>
-                        <p>The movement you are looking for does not exist in the database.</p>
-                    </div>
-                ) : (
-                    <>
-                        {/* Header Section */}
-                        <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-5 gap-4">
-                            <div>
-                                <h1 className="fw-bold mb-3" style={{ color: '#dae2fd', fontSize: '38px', letterSpacing: '-0.02em' }}>
-                                    {exercise.name}
-                                </h1>
-                                <div className="d-flex flex-wrap gap-2">
-                                    <Badge style={{ backgroundColor: '#222a3d', color: '#c2c6d6', padding: '8px 12px', fontSize: '12px', letterSpacing: '0.05em' }}>
-                                        {getDisplayText(exercise.equipment, equipmentMap, exercise.name, 'equipment')}
-                                    </Badge>
-                                    <Badge style={{ backgroundColor: 'rgba(78, 222, 163, 0.1)', color: '#4edea3', padding: '8px 12px', fontSize: '12px', letterSpacing: '0.05em' }}>
-                                        {getDisplayText(exercise.muscles, muscleMap, exercise.name, 'muscle')}
-                                    </Badge>
-                                </div>
-                            </div>
+                    {/* BACK CONTROL */}
+                    <button className="btn-back-library" onClick={() => navigate('/exercises')}>
+                        <FiArrowLeft size={16} /> Back to Library
+                    </button>
 
-                            {/* Tombol Add to Routine */}
-                            <Button
-                                onClick={handleAddToRoutine}
-                                style={{ backgroundColor: '#4d8eff', border: 'none', padding: '12px 24px', fontWeight: '600', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 4px 14px rgba(77, 142, 255, 0.3)' }}
-                            >
-                                <FiPlus size={20} /> Add to Routine
-                            </Button>
+                    {loading ? (
+                        <div className="text-center py-5">
+                            <Spinner animation="border" size="sm" style={{ color: '#ffffff' }} />
+                            <p className="mt-3" style={{ color: '#64748b', fontSize: '13px', fontFamily: "'JetBrains Mono', monospace" }}>loading movement master info...</p>
                         </div>
+                    ) : !exercise ? (
+                            <div className="text-center py-5" style={{ color: '#64748b' }}>
+                                <h4 className="fw-bold text-white mb-2">Exercise Not Found</h4>
+                                <p className="font-monospace" style={{ fontSize: '13px' }}>ID: {id} does not exist in public collection.</p>
+                            </div>
+                        ) : (
+                            <>
+                                    {/* TOP HEADER INFO BLOCK */}
+                                    <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-start mb-5 gap-4">
+                                        <div>
+                                            <h1 className="fw-bold mb-3" style={{ color: '#ffffff', fontSize: '36px', letterSpacing: '-0.03em' }}>
+                                                {exercise.name}
+                                            </h1>
+                                            <div className="d-flex flex-wrap gap-2">
+                                                <Badge style={{ backgroundColor: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.05)', color: '#94a3b8', padding: '6px 12px', fontSize: '11.5px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                                                    {getEquipmentName(exercise)}
+                                                </Badge>
+                                                <Badge style={{ backgroundColor: 'rgba(78, 222, 163, 0.05)', border: '1px solid rgba(78, 222, 163, 0.1)', color: '#4edea3', padding: '6px 12px', fontSize: '11.5px', fontWeight: '600', textTransform: 'capitalize' }}>
+                                                    {getMuscleNames(exercise)}
+                                                </Badge>
+                                            </div>
+                                        </div>
 
-                        <Row className="g-5">
-                            {/* Kiri: Video/Visual Placeholder */}
-                            <Col lg={7}>
-                                <div
-                                    style={{ backgroundColor: '#171f33', border: '1px solid #2d3449', borderRadius: '12px', height: '400px', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', position: 'relative', overflow: 'hidden' }}
-                                >
-                                    <FiPlayCircle size={64} style={{ color: '#424754', marginBottom: '16px' }} />
-                                    <p style={{ color: '#8c909f', fontWeight: '600' }}>
-                                        {exercise.videoUrl ? 'Click to watch tutorial' : 'Visual guide coming soon'}
-                                    </p>
+                                        <div className="d-flex flex-column align-items-md-end gap-2">
+                                            <Button
+                                                onClick={handleAddToRoutine}
+                                                style={{ backgroundColor: '#ffffff', color: '#070b14', border: 'none', padding: '12px 24px', fontWeight: '600', borderRadius: '6px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14.5px', transition: 'opacity 0.15s' }}
+                                                onMouseEnter={(e) => e.target.style.opacity = '0.9'}
+                                                onMouseLeave={(e) => e.target.style.opacity = '1'}
+                                            >
+                                                <FiPlus size={18} /> Add to Routine
+                                            </Button>
+                                            {addedAlert && (
+                                                <span style={{ color: '#4edea3', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <FiCheckCircle size={13} /> Added successfully!
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
 
-                                    {/* Efek gradient ala premium */}
-                                    <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%', background: 'linear-gradient(to top, rgba(23, 31, 51, 1), transparent)' }}></div>
-                                </div>
-                            </Col>
+                                    {/* MAIN VISUAL & INFORMATION GRID */}
+                                    <Row className="g-4">
+                                        {/* LEFT COLUMN: LIVE STREAMING EMBED PLAYER */}
+                                        <Col lg={7} md={12}>
+                                            <div className="video-responsive-wrapper">
+                                                {embedUrl ? (
+                                                    <iframe
+                                                        src={embedUrl}
+                                                        title={`Tutorial ${exercise.name}`}
+                                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                                        allowFullScreen
+                                                    ></iframe>
+                                                ) : (
+                                                    <div className="video-placeholder-frame">
+                                                        <FiYoutube size={48} style={{ color: '#1e293b', marginBottom: '12px' }} />
+                                                        <span style={{ fontSize: '13.5px', fontWeight: '500', color: '#475569' }}>Visual guide coming soon</span>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </Col>
 
-                            {/* Kanan: Instruksi */}
-                            <Col lg={5}>
-                                <div style={{ backgroundColor: '#171f33', border: '1px solid #2d3449', borderRadius: '12px', padding: '32px', height: '100%' }}>
-                                    <h4 className="fw-bold mb-4" style={{ color: '#dae2fd', fontSize: '20px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                        <FiInfo style={{ color: '#4d8eff' }} /> How to Perform
-                                    </h4>
+                                        {/* RIGHT COLUMN: PERFORMANCE METHOD INSTRUCTIONS */}
+                                        <Col lg={5} md={12}>
+                                            <div className="detail-panel-card">
+                                                <h4 className="fw-bold mb-4" style={{ color: '#ffffff', fontSize: '18px', display: 'flex', alignItems: 'center', gap: '8px', letterSpacing: '-0.01em' }}>
+                                                    <FiInfo style={{ color: '#4edea3' }} size={18} /> Execution Guide
+                                                </h4>
 
-                                    {exercise.instructions ? (
-                                        <p style={{ color: '#c2c6d6', fontSize: '15px', lineHeight: '1.8', whiteSpace: 'pre-wrap' }}>
-                                            {exercise.instructions}
-                                        </p>
-                                    ) : (
-                                        <p style={{ color: '#8c909f', fontStyle: 'italic' }}>
-                                            No detailed instructions available for this exercise yet. Keep your core tight and maintain good form!
-                                        </p>
-                                    )}
-                                </div>
-                            </Col>
-                        </Row>
-                    </>
-                )}
-            </Container>
+                                                {exercise.instructions ? (
+                                                    <p style={{ color: '#94a3b8', fontSize: '14.5px', lineHeight: '1.7', whiteSpace: 'pre-wrap', margin: 0 }}>
+                                                        {exercise.instructions}
+                                                    </p>
+                                                ) : (
+                                            <p style={{ color: '#475569', fontStyle: 'italic', fontSize: '13.5px', margin: 0 }}>
+                                                No specific execution directions available for this template. Focus on maintaining a controlled tempo, eccentric contraction, and pristine mechanical posture.
+                                            </p>
+                                        )}
+                                    </div>
+                                </Col>
+                            </Row>
+                        </>
+                    )}
+                </Container>
+            </div>
         </NavbarLayout>
     );
 };
